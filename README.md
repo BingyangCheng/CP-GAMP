@@ -1,0 +1,107 @@
+# CP-GAMP
+
+This repository is the official implementation of the ICDM 2026 paper
+[*Large-Scale Bayesian Tensor Reconstruction via Approximate Message
+Passing*](https://arxiv.org/abs/2505.16305). It contains a clean MATLAB
+implementation of adaptive CP generalized approximate message passing
+(CP-GAMP) for incomplete tensors with additive white Gaussian noise. The code
+was reorganized from the research scripts.
+
+## Requirements
+
+- MATLAB. The release was tested with MATLAB R2024b Update 3.
+- No MathWorks add-on toolbox or third-party tensor toolbox is required.
+
+Earlier MATLAB releases have not yet been tested.
+
+## Quick start
+
+From the repository root, run:
+
+```matlab
+addpath('src')
+run('examples/demo_synthetic.m')
+```
+
+The main interface is:
+
+```matlab
+options = cp_gamp_options(struct( ...
+    'maxIterations', 1000, ...
+    'randomSeed', 1, ...
+    'verbose', true));
+
+result = cp_gamp(Y, observationMask, maximumRank, options);
+Zhat = result.tensor;
+```
+
+`Y` and `observationMask` must have the same size. Only `Y(observationMask)`
+is read, so unobserved entries may be zero or `NaN`. `maximumRank` is the
+initial working rank. The returned structure includes factor posterior means
+and variances, activity probabilities, the learned noise variance, the
+estimated rank, convergence history, and the reconstructed tensor.
+
+Set `returnTensor` to `false` when a dense output tensor would exceed memory.
+The factor matrices and predictions at the observed entries are still
+returned.
+
+## Experimental and equation-level update modes
+
+The default options reproduce the update branch executed by the
+synthetic research script. In particular, they use:
+
+- `onsagerMode = '1'`;
+- message step `0.05` after the undamped first iteration;
+- a zero initialization for the final factor mode;
+- delayed noise learning and an SVD safeguard before component pruning.
+
+The complete Onsager term written in the manuscript is available separately:
+
+```matlab
+paperOptions = cp_gamp_options(struct( ...
+    'onsagerMode', '2', ...
+    'step', 0.2, ...
+    'zeroLastFactor', false, ...
+    'noiseResidual', 'posterior', ...
+    'noiseUpdateRelChangeThreshold', inf));
+```
+
+These modes are not numerically interchangeable. See
+[`docs/IMPLEMENTATION_NOTES.md`](docs/IMPLEMENTATION_NOTES.md) before reporting
+results.
+
+## Known limitations
+
+- CP factorization is non-convex and AMP can be sensitive to initialization,
+  observation rate, rank over-specification, and finite tensor dimensions.
+  Use multiple seeds for reported results.
+- The current public solver implements the real-valued AWGN observation
+  channel and a unit-variance Bernoulli-Gaussian factor prior.
+- The learned rank is a practical finite-dimensional estimate. The SVD
+  safeguard prevents premature pruning but is not a theoretical rank test.
+
+## Citation
+
+The linked arXiv preprint is currently listed under the title *Large-Scale
+Bayesian Tensor Reconstruction: An Approximate Message Passing Solution*.
+Until final proceedings metadata are available, please cite the arXiv record:
+
+```bibtex
+@misc{cheng2025largescale,
+  title         = {Large-Scale Bayesian Tensor Reconstruction: An Approximate Message Passing Solution},
+  author        = {Bingyang Cheng and Zhongtao Chen and Yichen Jin and Hao Zhang and Chen Zhang and Edmund Y. Lam and Yik-Chung Wu},
+  year          = {2025},
+  eprint        = {2505.16305},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  doi           = {10.48550/arXiv.2505.16305},
+  url           = {https://arxiv.org/abs/2505.16305}
+}
+```
+
+Machine-readable citation metadata are provided in
+[`CITATION.cff`](CITATION.cff).
+
+## License
+
+The code is released under the [MIT License](LICENSE).

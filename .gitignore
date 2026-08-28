@@ -1,0 +1,6 @@
+.DS_Store
+*.asv
+*.fig
+*.m~
+*.mat
+results/

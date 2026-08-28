@@ -1,0 +1,46 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the associated paper below."
+title: "CP-GAMP: Bayesian CP Tensor Reconstruction"
+type: software
+license: MIT
+authors:
+  - family-names: Cheng
+    given-names: Bingyang
+  - family-names: Chen
+    given-names: Zhongtao
+  - family-names: Jin
+    given-names: Yichen
+  - family-names: Zhang
+    given-names: Hao
+  - family-names: Zhang
+    given-names: Chen
+  - family-names: Lam
+    given-names: Edmund Y.
+  - family-names: Wu
+    given-names: Yik-Chung
+keywords:
+  - tensor reconstruction
+  - CP decomposition
+  - approximate message passing
+  - Bayesian inference
+preferred-citation:
+  type: article
+  title: "Large-Scale Bayesian Tensor Reconstruction: An Approximate Message Passing Solution"
+  authors:
+    - family-names: Cheng
+      given-names: Bingyang
+    - family-names: Chen
+      given-names: Zhongtao
+    - family-names: Jin
+      given-names: Yichen
+    - family-names: Zhang
+      given-names: Hao
+    - family-names: Zhang
+      given-names: Chen
+    - family-names: Lam
+      given-names: Edmund Y.
+    - family-names: Wu
+      given-names: Yik-Chung
+  year: 2025
+  doi: "10.48550/arXiv.2505.16305"
+  url: "https://arxiv.org/abs/2505.16305"
