@@ -28,6 +28,9 @@ The main interface is:
 ```matlab
 options = cp_gamp_options(struct( ...
     'maxIterations', 1000, ...
+    'minIterations', 0, ...
+    'tolerance', 3e-4, ...
+    'finalSvdRelativeThreshold', 0.1, ...
     'randomSeed', 1, ...
     'verbose', true));
 
@@ -39,28 +42,49 @@ Zhat = result.tensor;
 is read, so unobserved entries may be zero or `NaN`. `maximumRank` is the
 initial working rank. The returned structure includes factor posterior means
 and variances, activity probabilities, the learned noise variance, the
-estimated rank, convergence history, and the reconstructed tensor.
+retained component count, an SVD-based rank estimate, convergence history,
+and the reconstructed tensor. `result.retainedRank` is the number of
+components left after pruning. `result.estimatedRank` is computed from the
+final factor matrix with the largest row dimension.
 
 Set `returnTensor` to `false` when a dense output tensor would exceed memory.
 The factor matrices and predictions at the observed entries are still
-returned.
+returned. Full-tensor convergence is evaluated from the factor matrices and
+does not require a dense reconstruction. `result.elapsedTime` measures the
+factor and message initialization, iterations, and final result construction.
+It excludes observation-index and sparse-selector setup, and includes dense
+reconstruction when `returnTensor` is `true`.
 
 ## Experimental and equation-level update modes
 
 The default options reproduce the update branch executed by the
-synthetic research script. In particular, they use:
+synthetic experiments. In particular, they use:
 
 - `onsagerMode = '1'`;
 - message step `0.05` after the undamped first iteration;
 - a zero initialization for the final factor mode;
-- delayed noise learning and an SVD safeguard before component pruning.
+- full-tensor relative-change stopping with tolerance `3e-4` and no
+  additional minimum-iteration requirement;
+- pruning disabled above relative change `1e-1`, followed by the final
+  Bernoulli cutoffs `0.3` below `1e-1` and `0.9` below `1e-3` for faster
+  convergence;
+- an SVD safeguard computed from the factor matrix with the largest row
+  dimension;
+- delayed noise learning.
+
+The final SVD rank uses singular values greater than 10% of the largest
+singular value by default. Use a 5% cutoff with:
+
+```matlab
+options = cp_gamp_options(struct('finalSvdRelativeThreshold', 0.05));
+```
 
 The complete Onsager term written in the manuscript is available separately:
 
 ```matlab
 paperOptions = cp_gamp_options(struct( ...
     'onsagerMode', '2', ...
-    'step', 0.2, ...
+    'step', 0.05, ...
     'zeroLastFactor', false, ...
     'noiseResidual', 'posterior', ...
     'noiseUpdateRelChangeThreshold', inf));
@@ -79,6 +103,7 @@ results.
   channel and a unit-variance Bernoulli-Gaussian factor prior.
 - The learned rank is a practical finite-dimensional estimate. The SVD
   safeguard prevents premature pruning but is not a theoretical rank test.
+  A single-factor SVD can also be affected by CP component scaling.
 
 ## Citation
 

@@ -7,8 +7,10 @@ function result = cp_gamp(observedTensor, observationMask, maximumRank, override
 %   EM activity updates may remove unsupported components.
 %
 %   RESULT = CP_GAMP(Y, MASK, MAXIMUMRANK, OPTIONS) accepts an option
-%   structure created by CP_GAMP_OPTIONS. The implementation uses only
-%   observed entries during the iterations and requires base MATLAB only.
+%   structure created by CP_GAMP_OPTIONS. Message updates use only observed
+%   entries. The full-tensor stopping metric is evaluated from factor Gram
+%   matrices without forming a dense tensor. The solver requires base MATLAB
+%   only.
 %
 %   Each iteration has four main stages: compute CP moments at the observed
 %   entries, apply the scalar AWGN output update, form one pseudo-observation
@@ -47,6 +49,7 @@ end
 
 dimensions = size(observedTensor);
 numberOfModes = ndims(observedTensor);
+[~, largestFactorMode] = max(dimensions);
 observedLinearIndices = find(observationMask);
 numberOfObservations = numel(observedLinearIndices);
 if numberOfObservations == 0
@@ -73,6 +76,9 @@ end
 
 % Factor means and variances parameterize the approximate input beliefs.
 % The separate message means carry the damped state used in contractions.
+% Reported runtime starts here; observation indexing and sparse-selector
+% construction above are solver setup costs and are intentionally excluded.
+startTime = tic;
 [factors, factorVariances] = initializeFactors( ...
     dimensions, maximumRank, options);
 factorMeansForMessages = cellfun(@(x) zeros(size(x)), ...
@@ -87,13 +93,14 @@ if isempty(noiseVariance)
 end
 
 % Output-channel messages live only at observed entries. Prediction-variance
-% damping uses the previous iteration's step to match the research script's
-% update order, whereas residual and factor messages use the current step.
+% damping uses the previous iteration's step to match the internal
+% implementation's update order, whereas residual and factor messages use
+% the current step.
 scaledResidual = zeros(numberOfObservations, 1);
 inverseResidualVariance = zeros(numberOfObservations, 1);
 previousPredictionVariance = [];
 predictionVarianceStep = 1;
-previousPrediction = [];
+relativeChange = inf;
 
 history.relativeChange = nan(options.maxIterations, 1);
 history.observedRMSE = nan(options.maxIterations, 1);
@@ -101,15 +108,17 @@ history.rank = nan(options.maxIterations, 1);
 history.noiseVariance = nan(options.maxIterations, 1);
 history.activityMinimum = nan(options.maxIterations, 1);
 history.activityMaximum = nan(options.maxIterations, 1);
+history.effectivePruneThreshold = nan(options.maxIterations, 1);
+history.svdSafeguardRank = nan(options.maxIterations, 1);
 history.prunedComponents = zeros(options.maxIterations, 1);
 history.elapsedTime = nan(options.maxIterations, 1);
 
 status = 'maximum_iterations';
 iteration = 0;
-startTime = tic;
 
 while iteration < options.maxIterations
     iteration = iteration + 1;
+    stabilityChange = relativeChange;
 
     % Run the first pass without damping. stepFilter can gradually increase
     % the configured step from a smaller effective value on early passes.
@@ -127,13 +136,6 @@ while iteration < options.maxIterations
     % for entries selected by the observation mask.
     [prediction, predictionVarianceCandidate] = cp_observed_moments( ...
         factors, factorVariances, subscripts);
-    if isempty(previousPrediction) || norm(previousPrediction) <= eps
-        relativeChange = inf;
-    else
-        relativeChange = norm(prediction - previousPrediction) / ...
-            norm(previousPrediction);
-    end
-    previousPrediction = prediction;
     predictionVarianceCandidate = max(predictionVarianceCandidate, ...
         options.predictionVarianceMin);
     if options.dampPredictionVariance && ~isempty(previousPredictionVariance)
@@ -275,25 +277,25 @@ while iteration < options.maxIterations
         options.activityCeiling);
 
     preliminaryPrediction = observedCpValues(factors, subscripts);
+    [effectivePruneThreshold, pruningEligible] = ...
+        scheduledPruneThreshold(stabilityChange, options);
 
     prunedCount = 0;
+    safeguardRank = nan;
     % Pruning is delayed until the reconstruction is sufficiently stable.
-    % The optional SVD rule is a finite-dimensional safeguard against an
-    % overly aggressive activity threshold; it is not an SVD initialization.
+    % The Bernoulli threshold rises in later convergence stages. The optional
+    % SVD rule uses the factor with the most rows as a finite-dimensional
+    % safeguard against overly aggressive removal.
     if options.pruneComponents && ...
             iteration >= options.pruneStartIteration && ...
-            relativeChange <= options.pruneRelChangeThreshold && ...
+            pruningEligible && ...
             rankValue > options.minimumRank
-        active = activityProbability >= options.pruneThreshold;
+        active = activityProbability > effectivePruneThreshold;
         targetRank = max(nnz(active), options.minimumRank);
         if options.pruneSvdSafeguard
-            singularValues = svd(factors{1}, 'econ');
-            if isempty(singularValues) || max(singularValues) == 0
-                safeguardRank = options.minimumRank;
-            else
-                safeguardRank = nnz(singularValues > ...
-                    options.pruneSvdRelativeThreshold * max(singularValues));
-            end
+            safeguardRank = factorSvdRank(factors{largestFactorMode}, ...
+                options.pruneSvdRelativeThreshold);
+            safeguardRank = max(safeguardRank, options.minimumRank);
             targetRank = max(targetRank, safeguardRank);
         end
         if nnz(active) < targetRank
@@ -330,10 +332,17 @@ while iteration < options.maxIterations
         status = 'numerical_failure';
     end
 
+    if finiteState
+        % The internal synthetic implementation compares consecutive full
+        % reconstructions. Compute the same Frobenius relative change from
+        % factor Gram matrices so stopping works when returnTensor is false.
+        relativeChange = cpRelativeChange(factors, factorsBeforeUpdate);
+    end
+
     if finiteState && options.learnNoise && ...
             iteration >= options.noiseUpdateStartIteration && ...
-            relativeChange <= options.noiseUpdateRelChangeThreshold
-        % The reconstruction residual matches the experiment code. The
+            stabilityChange <= options.noiseUpdateRelChangeThreshold
+        % The reconstruction residual matches the internal implementation. The
         % posterior residual follows the output-posterior moment update.
         switch options.noiseResidual
             case 'reconstruction'
@@ -358,23 +367,31 @@ while iteration < options.maxIterations
     history.noiseVariance(iteration) = noiseVariance;
     history.activityMinimum(iteration) = min(activityProbability);
     history.activityMaximum(iteration) = max(activityProbability);
+    history.effectivePruneThreshold(iteration) = effectivePruneThreshold;
+    history.svdSafeguardRank(iteration) = safeguardRank;
     history.prunedComponents(iteration) = prunedCount;
     history.elapsedTime(iteration) = toc(startTime);
 
     if options.verbose && (iteration == 1 || ...
             mod(iteration, options.verboseEvery) == 0 || prunedCount > 0)
+        if pruningEligible
+            pruneThresholdText = sprintf('%.2f', effectivePruneThreshold);
+        else
+            pruneThresholdText = 'off';
+        end
         fprintf(['iter=%4d rel=%9.2e obsRMSE=%9.3e rank=%3d ' ...
-            'noise=%9.3e activity=[%.3f, %.3f] pruned=%d\n'], ...
+            'noise=%9.3e activity=[%.3f, %.3f] pruneThr=%s ' ...
+            'pruned=%d\n'], ...
             iteration, relativeChange, history.observedRMSE(iteration), ...
             rankValue, noiseVariance, min(activityProbability), ...
-            max(activityProbability), prunedCount);
+            max(activityProbability), pruneThresholdText, prunedCount);
     end
 
     if ~finiteState
         break
     end
-    if iteration > 1 && iteration >= options.minIterations && ...
-            relativeChange <= options.tolerance
+    if iteration >= options.minIterations && ...
+            relativeChange < options.tolerance
         status = 'converged';
         break
     end
@@ -388,11 +405,17 @@ for k = 1:numel(historyNames)
 end
 
 finalObservedPrediction = observedCpValues(factors, subscripts);
+finalSvdRank = factorSvdRank(factors{largestFactorMode}, ...
+    options.finalSvdRelativeThreshold);
 result = struct();
 result.factors = factors;
 result.factorVariances = factorVariances;
 result.activityProbability = activityProbability;
-result.estimatedRank = rankValue;
+result.retainedRank = rankValue;
+result.estimatedRank = finalSvdRank;
+result.estimatedRankFactorMode = largestFactorMode;
+result.estimatedRankRelativeThreshold = ...
+    options.finalSvdRelativeThreshold;
 result.noiseVariance = noiseVariance;
 result.observedPrediction = finalObservedPrediction;
 result.observedLinearIndices = observedLinearIndices;
@@ -407,6 +430,7 @@ if options.returnTensor
 else
     result.tensor = [];
 end
+result.elapsedTime = toc(startTime);
 end
 
 function [factors, factorVariances] = initializeFactors(dimensions, rankValue, options)
@@ -494,4 +518,59 @@ for mode = 1:numel(factors)
         factors{mode}(subscripts(:, mode), :);
 end
 values = sum(componentValues, 2);
+end
+
+function relativeChange = cpRelativeChange(currentFactors, previousFactors)
+% Evaluate ||Z_current-Z_previous||_F/||Z_previous||_F from CP factors.
+previousNormSquared = cpInnerProduct(previousFactors, previousFactors);
+if ~isfinite(previousNormSquared) || previousNormSquared <= 0
+    relativeChange = inf;
+    return
+end
+
+currentNormSquared = cpInnerProduct(currentFactors, currentFactors);
+crossInnerProduct = cpInnerProduct(currentFactors, previousFactors);
+differenceNormSquared = currentNormSquared + previousNormSquared - ...
+    2 * crossInnerProduct;
+if ~isfinite(differenceNormSquared)
+    relativeChange = inf;
+    return
+end
+
+% Roundoff can make a theoretically nonnegative squared norm slightly
+% negative when consecutive reconstructions are nearly identical.
+differenceNormSquared = max(differenceNormSquared, 0);
+relativeChange = sqrt(differenceNormSquared / previousNormSquared);
+end
+
+function value = cpInnerProduct(leftFactors, rightFactors)
+% Compute the Frobenius inner product of two CP tensors without densifying.
+gramProduct = leftFactors{1}.' * rightFactors{1};
+for mode = 2:numel(leftFactors)
+    gramProduct = gramProduct .* ...
+        (leftFactors{mode}.' * rightFactors{mode});
+end
+value = sum(gramProduct(:));
+end
+
+function [threshold, eligible] = scheduledPruneThreshold(relativeChange, options)
+% Enable pruning and raise its cutoff as the reconstruction stabilizes.
+threshold = nan;
+eligible = false;
+for k = 1:numel(options.pruneLateRelChangeThresholds)
+    if relativeChange < options.pruneLateRelChangeThresholds(k)
+        threshold = options.pruneLateActivityThresholds(k);
+        eligible = true;
+    end
+end
+end
+
+function rankEstimate = factorSvdRank(factor, relativeThreshold)
+% Count singular values above a fraction of the largest singular value.
+singularValues = svd(factor, 'econ');
+if isempty(singularValues) || max(singularValues) <= 0
+    rankEstimate = 0;
+    return
+end
+rankEstimate = nnz(singularValues > relativeThreshold * max(singularValues));
 end
