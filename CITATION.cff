@@ -25,7 +25,7 @@ keywords:
   - Bayesian inference
 preferred-citation:
   type: article
-  title: "Large-Scale Bayesian Tensor Reconstruction: An Approximate Message Passing Solution"
+  title: "Large-Scale Bayesian Tensor Reconstruction via Approximate Message Passing"
   authors:
     - family-names: Cheng
       given-names: Bingyang
@@ -41,6 +41,6 @@ preferred-citation:
       given-names: Edmund Y.
     - family-names: Wu
       given-names: Yik-Chung
-  year: 2025
+  year: 2026
   doi: "10.48550/arXiv.2505.16305"
   url: "https://arxiv.org/abs/2505.16305"

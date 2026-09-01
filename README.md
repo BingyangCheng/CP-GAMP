@@ -107,15 +107,16 @@ results.
 
 ## Citation
 
-The linked arXiv preprint is currently listed under the title *Large-Scale
-Bayesian Tensor Reconstruction: An Approximate Message Passing Solution*.
-Until final proceedings metadata are available, please cite the arXiv record:
+The current arXiv v3, revised on 29 August 2026, uses the title *Large-Scale
+Bayesian Tensor Reconstruction via Approximate Message Passing* and records
+acceptance at IEEE ICDM 2026. Until the proceedings DOI and page metadata are
+available, please cite the updated arXiv record:
 
 ```bibtex
-@misc{cheng2025largescale,
-  title         = {Large-Scale Bayesian Tensor Reconstruction: An Approximate Message Passing Solution},
+@misc{cheng2026largescalebayesiantensorreconstruction,
+  title         = {Large-Scale Bayesian Tensor Reconstruction via Approximate Message Passing},
   author        = {Bingyang Cheng and Zhongtao Chen and Yichen Jin and Hao Zhang and Chen Zhang and Edmund Y. Lam and Yik-Chung Wu},
-  year          = {2025},
+  year          = {2026},
   eprint        = {2505.16305},
   archivePrefix = {arXiv},
   primaryClass  = {cs.LG},
