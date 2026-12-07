@@ -128,6 +128,28 @@ available, please cite the updated arXiv record:
 Machine-readable citation metadata are provided in
 [`CITATION.cff`](CITATION.cff).
 
+## Related work
+
+CP-RAMP uses approximate message passing over the observed entries associated
+with each factor row and prunes components to adapt the rank.
+[CP-RAMP code](https://github.com/BingyangCheng/CP-RAMP)
+
+If you use CP-RAMP, please cite the extended arXiv version of the paper
+accepted at AAAI-27. [arXiv preprint](https://arxiv.org/abs/2612.07427)
+
+```bibtex
+@misc{cheng2026rankadaptive,
+  title         = {Rank-Adaptive Bayesian Tensor Decomposition via Row-Wise Approximate Message Passing},
+  author        = {Bingyang Cheng and Zhongtao Chen and Chen Zhang and Wei-Bin Kou and Jingreng Lei and Edmund Y. Lam and Yik-Chung WU},
+  year          = {2026},
+  eprint        = {2612.07427},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  doi           = {10.48550/arXiv.2612.07427},
+  url           = {https://arxiv.org/abs/2612.07427}
+}
+```
+
 ## License
 
 The code is released under the [MIT License](LICENSE).
